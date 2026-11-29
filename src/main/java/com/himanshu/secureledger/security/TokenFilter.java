@@ -1,0 +1,6 @@
+package com.himanshu.secureledger.security;
+import com.himanshu.secureledger.repo.UserRepository;import jakarta.servlet.*;import jakarta.servlet.http.*;import org.springframework.stereotype.Component;import org.springframework.web.filter.OncePerRequestFilter;import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;import org.springframework.security.core.authority.SimpleGrantedAuthority;import org.springframework.security.core.context.SecurityContextHolder;import java.io.IOException;import java.util.List;
+@Component public class TokenFilter extends OncePerRequestFilter {
+ private final JwtService jwt;private final UserRepository users;public TokenFilter(JwtService j,UserRepository u){jwt=j;users=u;}
+ protected void doFilterInternal(HttpServletRequest r,HttpServletResponse s,FilterChain c)throws ServletException,IOException{String h=r.getHeader("Authorization");if(h!=null&&h.startsWith("Bearer "))try{var p=jwt.parse(h.substring(7)).getPayload();var u=users.findById(Long.valueOf(p.getSubject())).orElseThrow();SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(u.getId(),null,List.of(new SimpleGrantedAuthority("ROLE_"+u.getRole().name()))));}catch(Exception e){SecurityContextHolder.clearContext();}c.doFilter(r,s);}
+}

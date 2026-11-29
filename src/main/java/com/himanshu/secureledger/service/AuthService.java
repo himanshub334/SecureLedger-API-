@@ -1,0 +1,13 @@
+package com.himanshu.secureledger.service;
+import com.himanshu.secureledger.model.AppUser;import com.himanshu.secureledger.repo.*;import com.himanshu.secureledger.security.JwtService;import org.springframework.beans.factory.annotation.Value;import org.springframework.security.crypto.password.PasswordEncoder;import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;import java.time.Instant;import java.security.*;import java.nio.charset.StandardCharsets;import java.util.Base64;
+@Service public class AuthService {
+ private final UserRepository users;private final RefreshTokenRepository tokens;private final PasswordEncoder enc;private final JwtService jwt;private final long days;private final SecureRandom random=new SecureRandom();
+ public AuthService(UserRepository u,RefreshTokenRepository t,PasswordEncoder e,JwtService j,@Value("${security.jwt.refresh-days:14}")long d){users=u;tokens=t;enc=e;jwt=j;days=d;}
+ @Transactional public AuthResponse register(String email,String pass,String name){email=email.toLowerCase();if(users.findByEmail(email).isPresent())throw new IllegalArgumentException("Email already registered");return issue(users.save(new AppUser(email,enc.encode(pass),name)));}
+ public AuthResponse login(String email,String pass){AppUser u=users.findByEmail(email.toLowerCase()).orElseThrow(()->new IllegalArgumentException("Invalid credentials"));if(!enc.matches(pass,u.getPasswordHash()))throw new IllegalArgumentException("Invalid credentials");return issue(u);}
+ @Transactional public AuthResponse refresh(String raw){RefreshToken t=tokens.findByTokenHash(hash(raw)).orElseThrow(()->new IllegalArgumentException("Invalid refresh token"));if(t.isRevoked()||t.getExpiresAt().isBefore(Instant.now()))throw new IllegalArgumentException("Invalid refresh token");t.revoke();return issue(t.getUser());}
+ @Transactional public void logout(String raw){tokens.findByTokenHash(hash(raw)).ifPresent(RefreshToken::revoke);}
+ private AuthResponse issue(AppUser u){byte[] b=new byte[48];random.nextBytes(b);String raw=Base64.getUrlEncoder().withoutPadding().encodeToString(b);tokens.save(new RefreshToken(u,hash(raw),Instant.now().plusSeconds(days*86400)));return new AuthResponse(jwt.issue(u),raw,"Bearer",u.getId(),u.getEmail(),u.getRole().name());}
+ private String hash(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+ public record AuthResponse(String accessToken,String refreshToken,String tokenType,Long userId,String email,String role){}
+}
